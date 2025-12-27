@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="description"
+		content="Calculateur de Zakat Rétroactif - Méthode Déductive. Simulez et calculez votre dette de Zakat cumulée avec précision.">
+	<meta name="keywords" content="Zakat, Islam, Calculateur, Finance Islamique, Épargne, Aumône">
+	<meta name="author" content="Zakat Calculator">
+	<meta name="robots" content="index, follow">
+
+	<!-- Open Graph / Social Media -->
+	<meta property="og:title" content="Calculateur de Zakat Rétroactif">
+	<meta property="og:description" content="Simulez et calculez votre dette de Zakat cumulée avec la méthode déductive.">
+	<meta property="og:type" content="website">
+	<meta property="og:image" content="https://via.placeholder.com/1200x630/0a0f1a/3b82f6?text=Zakat+Calculator">
+
+	<title>Calculateur de Zakat Rétroactif</title>
+
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link
+		href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap"
+		rel="stylesheet">
+	<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+	<link rel="stylesheet" href="static/css/style.css">
+</head>
+
+<body>
+	<div class="app-container">
+		<aside class="sidebar" id="sidebar">
+			<div class="sidebar-header">
+				<div class="logo"><span class="logo-icon">☪</span>
+					<div class="logo-text">
+						<h1>Zakat Calculator</h1><span class="logo-subtitle">Méthode Déductive</span>
+					</div>
+				</div>
+			</div>
+			<form id="simulationForm" class="config-form">
+				<section class="config-section">
+					<h2 class="section-title"><span class="section-icon">📊</span>Configuration Globale</h2>
+					<div class="form-group">
+						<label for="targetCapital">Capital Actuel (DH)</label>
+						<div class="input-wrapper"><input type="number" id="targetCapital" value="927400" min="0" step="100"
+								required><span class="input-suffix">DH</span></div>
+					</div>
+					<div class="form-row">
+						<div class="form-group"><label for="startYear">Année Début</label><input type="number" id="startYear"
+								value="2000" min="1970" max="2030" required></div>
+						<div class="form-group"><label for="endYear">Année Fin</label><input type="number" id="endYear" value="2024"
+								min="1970" max="2030" required></div>
+					</div>
+					<div class="form-group">
+						<label>Mode de Calcul</label>
+						<div class="rate-toggle">
+							<input type="radio" id="rateLunar" name="rate_mode" value="LUNAR" checked>
+							<label for="rateLunar" class="rate-option"><span class="rate-icon">🌙</span><span
+									class="rate-label">Lunaire</span><span class="rate-value">2.5%</span></label>
+							<input type="radio" id="rateSolar" name="rate_mode" value="SOLAR">
+							<label for="rateSolar" class="rate-option"><span class="rate-icon">☀️</span><span
+									class="rate-label">Solaire</span><span class="rate-value">2.577%</span></label>
+						</div>
+					</div>
+				</section>
+				<section class="config-section">
+					<h2 class="section-title"><span class="section-icon">💰</span>Périodes d'Épargne</h2>
+					<div id="periodsContainer" class="periods-container"></div>
+					<button type="button" id="addPeriodBtn" class="btn btn-secondary btn-add"><span
+							class="btn-icon">+</span>Ajouter une Période</button>
+				</section>
+				<div class="form-actions"><button type="submit" id="simulateBtn" class="btn btn-primary btn-simulate"><span
+							class="btn-icon">⚡</span>Lancer la
+						Simulation</button></div>
+			</form>
+			<div class="formula-info">
+				<h3>Modèle Mathématique</h3>
+				<div class="formula-block">
+					<code>B<sub>n</sub> = K<sub>n</sub> + E<sub>n</sub></code><code>Z<sub>n</sub> = B<sub>n</sub> × τ</code><code>K<sub>n+1</sub> = B<sub>n</sub> - Z<sub>n</sub></code>
+				</div>
+			</div>
+		</aside>
+		<main class="main-content">
+			<header class="main-header">
+				<h2>Tableau de Bord</h2>
+				<div class="header-actions"><button id="exportBtn" class="btn btn-ghost" disabled><span>📥</span>
+						Exporter</button></div>
+			</header>
+			<div id="loadingState" class="loading-state hidden">
+				<div class="loader"></div>
+				<p>Calcul en cours...</p>
+			</div>
+			<div id="emptyState" class="empty-state">
+				<div class="empty-illustration"><span class="empty-icon">📈</span></div>
+				<h3>Prêt pour la simulation</h3>
+				<p>Configurez les paramètres et lancez la simulation.</p>
+			</div>
+			<div id="resultsContainer" class="results-container hidden">
+				<section class="kpis-section">
+					<div class="kpi-card kpi-debt">
+						<div class="kpi-header"><span class="kpi-icon">⚠️</span><span class="kpi-label">Dette Zakat
+								Totale</span></div>
+						<div class="kpi-value" id="kpiDebt">--</div>
+						<div class="kpi-subtitle">À acquitter</div>
+					</div>
+					<div class="kpi-card kpi-net">
+						<div class="kpi-header"><span class="kpi-icon">✅</span><span class="kpi-label">Capital Net
+								Restant</span></div>
+						<div class="kpi-value" id="kpiNet">--</div>
+						<div class="kpi-subtitle">Halal</div>
+					</div>
+					<div class="kpi-card kpi-ratio">
+						<div class="kpi-header"><span class="kpi-icon">📉</span><span class="kpi-label">Ratio
+								d'Effritement</span></div>
+						<div class="kpi-value" id="kpiRatio">--</div>
+						<div class="kpi-subtitle">du capital</div>
+					</div>
+					<div class="kpi-card kpi-rate">
+						<div class="kpi-header"><span class="kpi-icon">📐</span><span class="kpi-label">Taux
+								Effectif</span></div>
+						<div class="kpi-value" id="kpiRate">--</div>
+						<div class="kpi-subtitle" id="kpiRateMode">--</div>
+					</div>
+				</section>
+				<div id="solverInfo" class="solver-info hidden"><span class="solver-icon">🔧</span><span
+						class="solver-text">Épargne mensuelle AUTO calculée: <strong id="solverAmount">--</strong>
+						DH/mois</span></div>
+				<section class="chart-section">
+					<div class="chart-header">
+						<h3>Évolution du Capital</h3>
+						<div class="chart-legend"><span class="legend-item legend-gross"><span class="legend-dot"></span>Cumul
+								Brut</span><span class="legend-item legend-net"><span class="legend-dot"></span>Cumul Net</span><span
+								class="legend-item legend-debt"><span class="legend-dot"></span>Dette</span></div>
+					</div>
+					<div class="chart-container"><canvas id="evolutionChart"></canvas></div>
+				</section>
+				<section class="table-section">
+					<div class="table-header">
+						<h3>📒 Grand Livre Détaillé</h3>
+						<div class="table-actions">
+							<button id="copyToSheetsBtn" class="btn btn-ghost btn-sm" disabled title="Copier pour Google Sheets">
+								<span>📋</span> Copier pour Sheets
+							</button>
+							<button id="openGoogleSheetsBtn" class="btn btn-google btn-sm" disabled title="Ouvrir dans Google Sheets">
+								<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+									<path d="M19 11V9h-6V3H7v6H3v2h4v8H5v2h14v-2h-2v-8h2zm-8-6h2v6h-2V5zm0 8h2v6h-2v-6z" />
+								</svg>
+								Google Sheets
+							</button>
+						</div>
+					</div>
+					<!-- Toast notification -->
+					<div id="copyToast" class="copy-toast hidden">✓ Données copiées ! Collez dans Google Sheets (Ctrl+V)
+					</div>
+					<div class="table-wrapper" id="tableWrapper">
+						<table class="data-table" id="detailTable">
+							<thead>
+								<tr>
+									<th>Année</th>
+									<th>Épargne Mensuelle</th>
+									<th>Flux Annuel</th>
+									<th>Capital Avant Zakat</th>
+									<th>Zakat Due</th>
+									<th>Solde Net Reporté</th>
+								</tr>
+							</thead>
+							<tbody id="tableBody"></tbody>
+							<tfoot id="tableFoot"></tfoot>
+						</table>
+					</div>
+				</section>
+			</div>
+		</main>
+	</div>
+	<template id="periodTemplate">
+		<div class="period-card" data-period-index="">
+			<div class="period-header"><span class="period-number">Période #<span class="period-idx"></span></span><button
+					type="button" class="btn-remove-period">×</button>
+			</div>
+			<div class="period-body">
+				<div class="form-row">
+					<div class="form-group"><label>Début</label><input type="number" class="period-start" min="1970" max="2030"
+							required></div>
+					<div class="form-group"><label>Fin</label><input type="number" class="period-end" min="1970" max="2030"
+							required></div>
+				</div>
+				<div class="form-group"><label>Épargne Mensuelle (DH)</label>
+					<div class="monthly-input-group"><input type="number" class="period-monthly" min="0" step="100"
+							placeholder="Montant"><label class="auto-checkbox"><input type="checkbox"
+								class="period-auto"><span>AUTO</span></label></div><span
+						class="form-hint period-auto-hint hidden">Calcul automatique</span>
+				</div>
+			</div>
+		</div>
+	</template>
+	<script src="static/js/app.js"></script>
+</body>
+
+</html>

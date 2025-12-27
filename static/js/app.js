@@ -1,7 +1,183 @@
 /**
- * Zakat Calculator - Frontend Application
- * Handles UI interactions, API calls, and chart rendering
+ * Zakat Calculator - Frontend Application (Static GitHub Pages Version)
+ * All calculations performed client-side - no backend required
+ * 
+ * Mathematical Model:
+ * - B_n = K_n + E_n (Taxable Base)
+ * - Z_n = B_n × τ (Zakat Due)
+ * - K_{n+1} = B_n - Z_n (Carried Capital)
+ * - Total_Debt = Σ Z_n
  */
+
+// ============================================================================
+// CALCULATION ENGINE (Replaces Python Backend)
+// ============================================================================
+
+const ZAKAT_RATE_LUNAR = 0.025;  // 2.5% for lunar year (354 days)
+const ZAKAT_RATE_SOLAR = 0.025 * 365 / 354;  // ~2.577% adjusted for solar year
+
+class ZakatCalculator {
+	constructor(targetCapital, startYear, endYear, rateMode = 'LUNAR') {
+		this.targetCapital = targetCapital;
+		this.startYear = startYear;
+		this.endYear = endYear;
+		this.rateMode = rateMode.toUpperCase();
+		this.tau = this.rateMode === 'SOLAR' ? ZAKAT_RATE_SOLAR : ZAKAT_RATE_LUNAR;
+	}
+
+	/**
+	 * Calculate the monthly savings needed for AUTO period
+	 * to match the target capital
+	 */
+	calculateResidualSavings(periods) {
+		let fixedTotal = 0;
+		let autoPeriod = null;
+
+		for (const period of periods) {
+			if (period.monthly_amount === 'AUTO') {
+				autoPeriod = period;
+			} else {
+				const years = period.end - period.start + 1;
+				const annual = period.monthly_amount * 12;
+				fixedTotal += annual * years;
+			}
+		}
+
+		if (!autoPeriod) {
+			return 0;
+		}
+
+		const remaining = this.targetCapital - fixedTotal;
+		const autoYears = autoPeriod.end - autoPeriod.start + 1;
+		const autoMonths = autoYears * 12;
+
+		if (autoMonths <= 0) {
+			return 0;
+		}
+
+		return remaining / autoMonths;
+	}
+
+	/**
+	 * Build the monthly savings schedule by year
+	 */
+	buildSavingsSchedule(periods, solvedMonthly = null) {
+		const schedule = {};
+
+		for (const period of periods) {
+			const monthly = period.monthly_amount === 'AUTO' ? solvedMonthly : period.monthly_amount;
+			for (let year = period.start; year <= period.end; year++) {
+				if (this.startYear <= year && year <= this.endYear) {
+					schedule[year] = monthly;
+				}
+			}
+		}
+
+		return schedule;
+	}
+
+	/**
+	 * Run the complete simulation with the recurrence algorithm
+	 */
+	runSimulation(periods) {
+		// Solve AUTO savings if necessary
+		const hasAuto = periods.some(p => p.monthly_amount === 'AUTO');
+		let solvedMonthly = null;
+
+		if (hasAuto) {
+			solvedMonthly = this.calculateResidualSavings(periods);
+		}
+
+		// Build schedule
+		const schedule = this.buildSavingsSchedule(periods, solvedMonthly);
+
+		// Initialize
+		let K_n = 0;  // Initial capital (K_0 = 0)
+		let totalDebt = 0;
+		const yearlyRecords = [];
+
+		// Recurrence loop
+		for (let year = this.startYear; year <= this.endYear; year++) {
+			// Monthly savings and annual flux
+			const monthly = schedule[year] || 0;
+			const E_n = monthly * 12;  // Annual flux
+
+			// Taxable base
+			const B_n = K_n + E_n;
+
+			// Zakat due
+			const Z_n = B_n * this.tau;
+
+			// Carried capital for next year
+			let K_next = B_n - Z_n;
+
+			// Safety: avoid negative values
+			K_next = Math.max(K_next, 0);
+
+			// Record
+			yearlyRecords.push({
+				year: year,
+				monthly_savings: this.round(monthly),
+				annual_flux: this.round(E_n),
+				capital_before: this.round(B_n),
+				zakat_due: this.round(Z_n),
+				net_balance: this.round(K_next)
+			});
+
+			// Cumulative debt
+			totalDebt += Z_n;
+
+			// Carry over capital
+			K_n = K_next;
+		}
+
+		// Net remaining capital
+		const netCapital = this.targetCapital - totalDebt;
+
+		// Erosion ratio
+		const erosionRatio = this.targetCapital > 0 ? (totalDebt / this.targetCapital * 100) : 0;
+
+		// Chart data
+		const chartData = {
+			years: yearlyRecords.map(r => r.year),
+			cumulative_gross: this.getCumulativeGross(yearlyRecords),
+			cumulative_net: yearlyRecords.map(r => r.net_balance),
+			cumulative_debt: this.getCumulativeDebt(yearlyRecords)
+		};
+
+		return {
+			total_debt: this.round(totalDebt),
+			net_capital: this.round(netCapital),
+			erosion_ratio: this.round(erosionRatio),
+			effective_rate: this.round(this.tau * 100, 3),
+			rate_mode: this.rateMode,
+			solved_monthly_amount: solvedMonthly ? this.round(solvedMonthly) : null,
+			yearly_records: yearlyRecords,
+			chart_data: chartData
+		};
+	}
+
+	getCumulativeGross(records) {
+		let cumul = 0;
+		return records.map(r => {
+			cumul += r.annual_flux;
+			return this.round(cumul);
+		});
+	}
+
+	getCumulativeDebt(records) {
+		let cumul = 0;
+		return records.map(r => {
+			cumul += r.zakat_due;
+			return this.round(cumul);
+		});
+	}
+
+	round(value, decimals = 2) {
+		const factor = Math.pow(10, decimals);
+		return Math.round(value * factor) / factor;
+	}
+}
 
 // ============================================================================
 // STATE & CONSTANTS
@@ -163,50 +339,49 @@ function collectPeriodsData() {
 }
 
 // ============================================================================
-// API CALLS
+// SIMULATION (Client-Side Calculation)
 // ============================================================================
 
-async function runSimulation() {
+function runSimulation() {
 	const rateMode = document.querySelector('input[name="rate_mode"]:checked').value;
 
-	const payload = {
-		target_capital: parseFloat(elements.targetCapital.value),
-		start_year: parseInt(elements.startYear.value),
-		end_year: parseInt(elements.endYear.value),
-		rate_mode: rateMode,
-		savings_periods: collectPeriodsData()
-	};
+	const targetCapital = parseFloat(elements.targetCapital.value);
+	const startYear = parseInt(elements.startYear.value);
+	const endYear = parseInt(elements.endYear.value);
+	const periods = collectPeriodsData();
 
 	try {
 		showElement(elements.loadingState);
 		hideElement(elements.emptyState);
 		hideElement(elements.resultsContainer);
 
-		const response = await fetch('/api/calculate', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(payload)
-		});
+		// Simulate slight delay for UX (shows loading animation)
+		setTimeout(() => {
+			try {
+				// Create calculator and run simulation
+				const calculator = new ZakatCalculator(targetCapital, startYear, endYear, rateMode);
+				const result = calculator.runSimulation(periods);
 
-		const result = await response.json();
+				hideElement(elements.loadingState);
 
-		hideElement(elements.loadingState);
+				state.simulationResult = result;
+				displayResults(result);
+				showElement(elements.resultsContainer);
+				elements.exportBtn.disabled = false;
+				elements.copyToSheetsBtn.disabled = false;
+				elements.openGoogleSheetsBtn.disabled = false;
 
-		if (result.success) {
-			state.simulationResult = result.data;
-			displayResults(result.data);
-			showElement(elements.resultsContainer);
-			elements.exportBtn.disabled = false;
-			elements.copyToSheetsBtn.disabled = false;
-			elements.openGoogleSheetsBtn.disabled = false;
-		} else {
-			alert('Erreur: ' + result.error);
-			showElement(elements.emptyState);
-		}
+			} catch (error) {
+				hideElement(elements.loadingState);
+				showElement(elements.emptyState);
+				alert('Erreur de calcul: ' + error.message);
+			}
+		}, 300);
+
 	} catch (error) {
 		hideElement(elements.loadingState);
 		showElement(elements.emptyState);
-		alert('Erreur de connexion: ' + error.message);
+		alert('Erreur: ' + error.message);
 	}
 }
 
@@ -411,7 +586,7 @@ function exportResults() {
 // ============================================================================
 
 /**
- * Génère les données au format TSV pour Google Sheets
+ * Generate data in TSV format for Google Sheets
  */
 function generateTSVData() {
 	if (!state.simulationResult) return '';
@@ -419,15 +594,15 @@ function generateTSVData() {
 	const data = state.simulationResult;
 	const lines = [];
 
-	// En-têtes
+	// Headers
 	lines.push(['Année', 'Épargne Mensuelle (DH)', 'Flux Annuel (DH)', 'Capital Avant Zakat (DH)', 'Zakat Due (DH)', 'Solde Net Reporté (DH)'].join('\t'));
 
-	// Données
+	// Data
 	data.yearly_records.forEach(r => {
 		lines.push([r.year, r.monthly_savings, r.annual_flux, r.capital_before, r.zakat_due, r.net_balance].join('\t'));
 	});
 
-	// Ligne vide + Résumé
+	// Empty line + Summary
 	lines.push('');
 	lines.push(['RÉSUMÉ', '', '', '', '', ''].join('\t'));
 	lines.push(['Dette Zakat Totale', data.total_debt, '', '', '', ''].join('\t'));
@@ -440,7 +615,7 @@ function generateTSVData() {
 }
 
 /**
- * Copie les données TSV dans le presse-papiers
+ * Copy TSV data to clipboard
  */
 async function copyToGoogleSheets() {
 	const tsvData = generateTSVData();
@@ -449,11 +624,11 @@ async function copyToGoogleSheets() {
 	try {
 		await navigator.clipboard.writeText(tsvData);
 
-		// Afficher le toast
+		// Show toast
 		showElement(elements.copyToast);
 		setTimeout(() => hideElement(elements.copyToast), 3000);
 	} catch (err) {
-		// Fallback pour les navigateurs plus anciens
+		// Fallback for older browsers
 		const textArea = document.createElement('textarea');
 		textArea.value = tsvData;
 		textArea.style.position = 'fixed';
@@ -469,17 +644,17 @@ async function copyToGoogleSheets() {
 }
 
 /**
- * Ouvre un nouveau Google Sheet avec les données pré-remplies
+ * Open a new Google Sheet with pre-filled data
  */
 async function openGoogleSheets() {
-	// D'abord copier les données
+	// First copy the data
 	await copyToGoogleSheets();
 
-	// Ouvrir Google Sheets dans un nouvel onglet
+	// Open Google Sheets in a new tab
 	const sheetsUrl = 'https://sheets.new';
 	const newWindow = window.open(sheetsUrl, '_blank');
 
-	// Afficher les instructions
+	// Show instructions
 	if (newWindow) {
 		alert('📋 Données copiées !\n\n1. Google Sheets va s\'ouvrir\n2. Cliquez sur la cellule A1\n3. Collez avec Ctrl+V (ou Cmd+V sur Mac)\n\nLes données seront automatiquement formatées en colonnes.');
 	} else {
